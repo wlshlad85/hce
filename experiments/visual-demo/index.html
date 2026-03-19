@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HCE — Live Hierarchy Visualisation</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0a0b;
+    color: #e0e0e0;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    padding: 24px;
+    min-height: 100vh;
+  }
+  h1 {
+    color: #14b8a6;
+    font-size: 20px;
+    margin-bottom: 4px;
+  }
+  .subtitle {
+    color: #666;
+    font-size: 12px;
+    margin-bottom: 24px;
+  }
+
+  /* Level grid */
+  .levels {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .level {
+    background: #141416;
+    border: 1px solid #262626;
+    border-radius: 8px;
+    padding: 16px;
+    min-height: 200px;
+    transition: border-color 0.3s;
+  }
+  .level.active { border-color: #14b8a6; }
+  .level-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .level-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #14b8a6;
+  }
+  .level-count {
+    background: #14b8a620;
+    color: #14b8a6;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 11px;
+  }
+  .level-desc {
+    font-size: 10px;
+    color: #555;
+    margin-bottom: 8px;
+  }
+  .items {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 300px;
+    overflow-y: auto;
+  }
+  .item {
+    background: #1a1a1e;
+    border: 1px solid #2a2a2e;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 10px;
+    line-height: 1.4;
+    animation: fadeIn 0.4s ease-out;
+    word-break: break-word;
+  }
+  .item.identity { border-left: 3px solid #22c55e; }
+  .item.state { border-left: 3px solid #3b82f6; }
+  .item.temporal { border-left: 3px solid #eab308; }
+  .item.opinion { border-left: 3px solid #a855f7; }
+  .item.cluster { border-left: 3px solid #14b8a6; }
+  .item.entity-state { border-left: 3px solid #f97316; }
+  .item.world-model { border-left: 3px solid #ef4444; }
+  .item .id { color: #555; font-size: 9px; }
+  .item .content { color: #ccc; }
+
+  /* Stats bar */
+  .stats-bar {
+    display: flex;
+    gap: 24px;
+    margin-bottom: 20px;
+    padding: 12px 16px;
+    background: #141416;
+    border: 1px solid #262626;
+    border-radius: 8px;
+  }
+  .stat {
+    display: flex;
+    flex-direction: column;
+  }
+  .stat-label { font-size: 10px; color: #666; }
+  .stat-value { font-size: 18px; font-weight: 700; color: #14b8a6; }
+
+  /* Health panel */
+  .health-panel {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .health-card {
+    background: #141416;
+    border: 1px solid #262626;
+    border-radius: 8px;
+    padding: 12px;
+  }
+  .health-card.pass { border-color: #22c55e40; }
+  .health-card.fail { border-color: #ef444440; }
+  .health-title { font-size: 11px; color: #888; margin-bottom: 4px; }
+  .health-value { font-size: 16px; font-weight: 700; }
+  .health-value.pass { color: #22c55e; }
+  .health-value.fail { color: #ef4444; }
+
+  /* Provenance tree */
+  .drill-panel {
+    background: #141416;
+    border: 1px solid #262626;
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 20px;
+  }
+  .drill-title {
+    font-size: 13px;
+    color: #14b8a6;
+    margin-bottom: 8px;
+  }
+  .drill-tree {
+    font-size: 11px;
+    line-height: 1.6;
+    white-space: pre;
+    color: #aaa;
+    max-height: 300px;
+    overflow-y: auto;
+  }
+  .drill-tree .l4 { color: #ef4444; }
+  .drill-tree .l3 { color: #f97316; }
+  .drill-tree .l2 { color: #14b8a6; }
+  .drill-tree .l1 { color: #3b82f6; }
+  .drill-tree .l0 { color: #22c55e; }
+
+  /* Log */
+  .log {
+    background: #0d0d0f;
+    border: 1px solid #1a1a1e;
+    border-radius: 8px;
+    padding: 12px;
+    max-height: 200px;
+    overflow-y: auto;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .log-entry { color: #555; }
+  .log-entry.action { color: #14b8a6; }
+  .log-entry.result { color: #888; }
+  .log-entry.pass { color: #22c55e; }
+  .log-entry.fail { color: #ef4444; }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<h1>🔭 HCE — Holographic Context Engine</h1>
+<p class="subtitle">Live hierarchy visualisation · Data populated by Node.js driver</p>
+
+<div class="stats-bar" id="stats">
+  <div class="stat"><span class="stat-label">Messages</span><span class="stat-value" id="s-msgs">0</span></div>
+  <div class="stat"><span class="stat-label">Atoms</span><span class="stat-value" id="s-atoms">0</span></div>
+  <div class="stat"><span class="stat-label">Clusters</span><span class="stat-value" id="s-clusters">0</span></div>
+  <div class="stat"><span class="stat-label">Entity States</span><span class="stat-value" id="s-states">0</span></div>
+  <div class="stat"><span class="stat-label">World Model</span><span class="stat-value" id="s-wm">0</span></div>
+  <div class="stat"><span class="stat-label">Entities</span><span class="stat-value" id="s-entities">0</span></div>
+  <div class="stat"><span class="stat-label">L4 Tokens</span><span class="stat-value" id="s-tokens">0</span></div>
+  <div class="stat"><span class="stat-label">Bound</span><span class="stat-value" id="s-bound">200</span></div>
+</div>
+
+<div class="health-panel" id="health">
+  <div class="health-card" id="h-provenance"><div class="health-title">I1: Provenance</div><div class="health-value">—</div></div>
+  <div class="health-card" id="h-bound"><div class="health-title">I3: Holographic Bound</div><div class="health-value">—</div></div>
+  <div class="health-card" id="h-overall"><div class="health-title">Overall Health</div><div class="health-value">—</div></div>
+  <div class="health-card" id="h-decay"><div class="health-title">Decay Active</div><div class="health-value">—</div></div>
+</div>
+
+<div class="levels">
+  <div class="level" id="level-0">
+    <div class="level-header"><span class="level-name">L0 Messages</span><span class="level-count" id="c-l0">0</span></div>
+    <div class="level-desc">Immutable raw conversation</div>
+    <div class="items" id="items-l0"></div>
+  </div>
+  <div class="level" id="level-1">
+    <div class="level-header"><span class="level-name">L1 Atoms</span><span class="level-count" id="c-l1">0</span></div>
+    <div class="level-desc">Extracted SPO triples</div>
+    <div class="items" id="items-l1"></div>
+  </div>
+  <div class="level" id="level-2">
+    <div class="level-header"><span class="level-name">L2 Clusters</span><span class="level-count" id="c-l2">0</span></div>
+    <div class="level-desc">Entity-overlap groups</div>
+    <div class="items" id="items-l2"></div>
+  </div>
+  <div class="level" id="level-3">
+    <div class="level-header"><span class="level-name">L3 Entity States</span><span class="level-count" id="c-l3">0</span></div>
+    <div class="level-desc">Per-entity knowledge</div>
+    <div class="items" id="items-l3"></div>
+  </div>
+  <div class="level" id="level-4">
+    <div class="level-header"><span class="level-name">L4 World Model</span><span class="level-count" id="c-l4">0</span></div>
+    <div class="level-desc">Bounded global context</div>
+    <div class="items" id="items-l4"></div>
+  </div>
+</div>
+
+<div class="drill-panel">
+  <div class="drill-title">Provenance Drill (L4 → L0)</div>
+  <div class="drill-tree" id="drill-tree">Waiting for pipeline...</div>
+</div>
+
+<div class="log" id="log"></div>
+
+<script>
+  // SSE listener — the Node driver pushes events
+  const es = new EventSource('/events');
+
+  es.addEventListener('stats', (e) => {
+    const d = JSON.parse(e.data);
+    document.getElementById('s-msgs').textContent = d.messages ?? 0;
+    document.getElementById('s-atoms').textContent = d.atoms ?? 0;
+    document.getElementById('s-clusters').textContent = d.clusters ?? 0;
+    document.getElementById('s-states').textContent = d.entity_states ?? 0;
+    document.getElementById('s-wm').textContent = d.world_model_entries ?? 0;
+    document.getElementById('s-entities').textContent = d.entities ?? 0;
+    document.getElementById('s-tokens').textContent = d.l4_tokens ?? 0;
+    document.getElementById('s-bound').textContent = d.bound ?? 200;
+    document.getElementById('c-l0').textContent = d.messages ?? 0;
+    document.getElementById('c-l1').textContent = d.atoms ?? 0;
+    document.getElementById('c-l2').textContent = d.clusters ?? 0;
+    document.getElementById('c-l3').textContent = d.entity_states ?? 0;
+    document.getElementById('c-l4').textContent = d.world_model_entries ?? 0;
+  });
+
+  es.addEventListener('item', (e) => {
+    const d = JSON.parse(e.data);
+    const container = document.getElementById('items-l' + d.level);
+    if (!container) return;
+
+    const el = document.createElement('div');
+    el.className = 'item ' + (d.class || '');
+    el.innerHTML = '<span class="id">' + (d.id || '').slice(0, 10) + '</span> ' +
+                   '<span class="content">' + escapeHtml(d.text || '') + '</span>';
+    container.prepend(el);
+
+    // Flash the level border
+    const level = document.getElementById('level-' + d.level);
+    level.classList.add('active');
+    setTimeout(() => level.classList.remove('active'), 600);
+  });
+
+  es.addEventListener('health', (e) => {
+    const d = JSON.parse(e.data);
+    setHealth('h-provenance', d.provenance_pass ? '✅ 0 orphans' : '❌ ORPHANS', d.provenance_pass);
+    setHealth('h-bound', d.bound_pass ? '✅ Within' : '❌ EXCEEDED', d.bound_pass);
+    setHealth('h-overall', d.overall === 'healthy' ? '✅ Healthy' : '⚠️ ' + d.overall, d.overall === 'healthy');
+    setHealth('h-decay', d.decay_active ? '✅ Active' : '—', true);
+  });
+
+  es.addEventListener('drill', (e) => {
+    const d = JSON.parse(e.data);
+    document.getElementById('drill-tree').innerHTML = colourDrill(d.formatted);
+  });
+
+  es.addEventListener('log', (e) => {
+    const d = JSON.parse(e.data);
+    const el = document.createElement('div');
+    el.className = 'log-entry ' + (d.class || '');
+    el.textContent = d.text;
+    const log = document.getElementById('log');
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+  });
+
+  function setHealth(id, text, pass) {
+    const card = document.getElementById(id);
+    const val = card.querySelector('.health-value');
+    val.textContent = text;
+    val.className = 'health-value ' + (pass ? 'pass' : 'fail');
+    card.className = 'health-card ' + (pass ? 'pass' : 'fail');
+  }
+
+  function colourDrill(text) {
+    return text
+      .replace(/L4 World Model/g, '<span class="l4">L4 World Model</span>')
+      .replace(/L3 Entity State/g, '<span class="l3">L3 Entity State</span>')
+      .replace(/L2 Cluster/g, '<span class="l2">L2 Cluster</span>')
+      .replace(/L1 Atom/g, '<span class="l1">L1 Atom</span>')
+      .replace(/L0 Message/g, '<span class="l0">L0 Message</span>');
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+</script>
+</body>
+</html>
