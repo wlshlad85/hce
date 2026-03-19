@@ -19,12 +19,17 @@ import { openDatabase } from './db/connection.ts';
 import { migrate } from './db/migrate.ts';
 import { HCEStore, atomCID } from './store.ts';
 import { EntityResolver } from './extract/entity-resolver.ts';
+import { reduceL1toL2 } from './reduce/l1-to-l2.ts';
+import { reduceL2toL3 } from './reduce/l2-to-l3.ts';
+import { reduceL3toL4, holographicBound } from './reduce/l3-to-l4.ts';
+import { health as computeHealth } from './maintenance/health.ts';
 import { evaporate as runEvaporation, rehydrate as runRehydration } from './maintenance/evaporation.ts';
 import { effectiveConfidence, applyDecay, daysBetween } from './maintenance/decay.ts';
 import { drill as runDrill } from './retrieve/drillback.ts';
 import type {
   Atom,
   AtomCreate,
+  AssembledContext,
   DrillResult,
   Entity,
   EntityCreate,
@@ -34,6 +39,7 @@ import type {
   GraphEdgeCreate,
   HCEConfig,
   HCEStats,
+  HealthReport,
   Message,
   MessageInput,
   OllamaClient,
@@ -143,6 +149,141 @@ export class HCE {
     return this.store.getEdgesForEntity(entityId);
   }
 
+  // ── Reduction Pipeline ──────────────────────────────────────
+
+  /** Run full L1→L2→L3→L4 reduction pipeline. Idempotent. */
+  reduce(): { l1_to_l2: { clustersCreated: number; atomsProcessed: number }; l2_to_l3: { statesCreated: number; entitiesProcessed: number }; l3_to_l4: { entriesCreated: number; totalTokens: number; bound: number } } {
+    const l2 = reduceL1toL2(this.store);
+    const l3 = reduceL2toL3(this.store);
+    const l4 = reduceL3toL4(this.store);
+    return { l1_to_l2: l2, l2_to_l3: l3, l3_to_l4: l4 };
+  }
+
+  // ── Health ─────────────────────────────────────────────────
+
+  /** Full health report: reconstruction loss, density, freshness, bound compliance. */
+  health(): HealthReport {
+    return computeHealth(this.store);
+  }
+
+  // ── World Model ────────────────────────────────────────────
+
+  /** Get current L4 world model entries. */
+  world(): { worldModel: Array<{ id: string; theme: string; summary: string; importance_score: number; token_cost: number }>; l4Tokens: number; holographicBound: number } {
+    const wm = this.store.getAllWorldModel();
+    const atomCount = this.store.getAtomCount();
+    return {
+      worldModel: wm,
+      l4Tokens: wm.reduce((sum, w) => sum + w.token_cost, 0),
+      holographicBound: holographicBound(atomCount),
+    };
+  }
+
+  // ── Context Assembly (CLINE-BRIEF §13.6) ───────────────────
+
+  /**
+   * Assemble runtime context from the hierarchy.
+   *
+   * Algorithm:
+   *  1. World model (L4) — always included
+   *  2. Entity states (L3) — all current states
+   *  3. Message tail — last N messages from session
+   *
+   * Full semantic search version (with embeddings + temperature)
+   * requires Ollama embed endpoint. This is the deterministic path.
+   */
+  context(sessionId?: string, options?: { tailCount?: number; budget?: number }): AssembledContext {
+    const tailCount = options?.tailCount ?? 32;
+    const budget = options?.budget ?? 4000;
+
+    const worldModel = this.store.getAllWorldModel();
+    const entityStates = this.store.getAllEntityStates();
+    const atomCount = this.store.getAtomCount();
+    const bound = holographicBound(atomCount);
+
+    // Section: World Model
+    const wmLines: string[] = [];
+    if (worldModel.length > 0) {
+      wmLines.push('═══ WORLD MODEL ═══');
+      for (const w of worldModel) wmLines.push(`• [${w.theme}] ${w.summary}`);
+    }
+    const wmText = wmLines.join('\n');
+    const wmTokens = Math.ceil(wmText.length / 4);
+
+    // Section: Entity States
+    const esLines: string[] = [];
+    if (entityStates.length > 0) {
+      esLines.push('═══ ENTITY STATES ═══');
+      for (const s of entityStates) esLines.push(`• [${s.entity_id}] ${s.summary.slice(0, 150)}`);
+    }
+    const esText = esLines.join('\n');
+    const esTokens = Math.ceil(esText.length / 4);
+
+    // Section: Message Tail
+    const tailLines: string[] = [];
+    if (sessionId) {
+      const tail = this.store.getTailMessages(sessionId, tailCount);
+      if (tail.length > 0) {
+        tailLines.push('═══ CONVERSATION ═══');
+        for (const m of tail) tailLines.push(`[${m.role}] ${m.content}`);
+      }
+    }
+    const tailText = tailLines.join('\n');
+    const tailTokens = Math.ceil(tailText.length / 4);
+
+    // Section: Graph context (entities mentioned in world model)
+    const graphLines: string[] = [];
+    const entities = this.store.getAllEntities();
+    const entitiesWithEdges = entities.filter(e => {
+      const edges = this.store.getEdgesForEntity(e.id);
+      return edges.length > 0;
+    });
+    if (entitiesWithEdges.length > 0) {
+      graphLines.push('═══ RELATIONSHIPS ═══');
+      for (const e of entitiesWithEdges.slice(0, 10)) {
+        const edges = this.store.getEdgesForEntity(e.id);
+        for (const edge of edges.slice(0, 3)) {
+          graphLines.push(`• ${e.canonical_name} —[${edge.edge_type}]→ ${edge.dst_entity_id}`);
+        }
+      }
+    }
+    const graphText = graphLines.join('\n');
+
+    // Section: Themes (L2 clusters)
+    const clusters = this.store.getAllClusters();
+    const themeLines: string[] = [];
+    if (clusters.length > 0) {
+      themeLines.push('═══ ACTIVE THEMES ═══');
+      for (const c of clusters.slice(0, 5)) {
+        themeLines.push(`• [${c.cluster_type}] ${c.summary.slice(0, 100)}`);
+      }
+    }
+
+    const totalTokens = wmTokens + esTokens + tailTokens;
+    const sections = [wmText, esText, graphText, themeLines.join('\n'), tailText].filter(Boolean);
+    const formatted = sections.join('\n\n');
+
+    return {
+      worldModel: wmText,
+      entityStates: esLines.slice(1), // without header
+      graphContext: graphLines.slice(1),
+      themes: themeLines.slice(1),
+      episodes: [],
+      messageTail: tailLines.slice(1),
+      formatted,
+      stats: {
+        totalTokens,
+        perSection: {
+          worldModel: wmTokens,
+          entityStates: esTokens,
+          messageTail: tailTokens,
+        },
+        itemsIncluded: worldModel.length + entityStates.length,
+        itemsExcluded: 0,
+      },
+    };
+  }
+
   // ── Evaporation & Decay ─────────────────────────────────────
 
   /** Run evaporation pass: deactivate retrieval surfaces for stale atoms. */
@@ -177,6 +318,10 @@ export { HCEStore } from './store.ts';
 export { openDatabase } from './db/connection.ts';
 export { migrate } from './db/migrate.ts';
 export { EntityResolver, normaliseEntityId } from './extract/entity-resolver.ts';
+export { reduceL1toL2 } from './reduce/l1-to-l2.ts';
+export { reduceL2toL3 } from './reduce/l2-to-l3.ts';
+export { reduceL3toL4, holographicBound } from './reduce/l3-to-l4.ts';
+export { health } from './maintenance/health.ts';
 export { evaporate, rehydrate } from './maintenance/evaporation.ts';
 export { drill } from './retrieve/drillback.ts';
 export { effectiveConfidence, applyDecay, daysBetween, isStale } from './maintenance/decay.ts';

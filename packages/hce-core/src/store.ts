@@ -180,17 +180,14 @@ export class HCEStore {
       }
     }
 
-    // Populate FTS
-    // Get rowid for the atom
+    // Populate FTS (idempotent — check before insert)
     const row = this.db.prepare('SELECT rowid FROM atoms WHERE id = ?').get(id) as { rowid: number } | undefined;
     if (row) {
-      // Use INSERT OR IGNORE in case it already exists in FTS
-      try {
+      const existing = this.db.prepare('SELECT rowid FROM fts_atoms WHERE rowid = ?').get(row.rowid);
+      if (!existing) {
         this.db.prepare(
           'INSERT INTO fts_atoms(rowid, subject, predicate, object) VALUES (?, ?, ?, ?)'
         ).run(row.rowid, atom.subject, atom.predicate, atom.object);
-      } catch {
-        // Already in FTS — ignore
       }
     }
 

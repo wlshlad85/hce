@@ -58,8 +58,22 @@ export function reduceL2toL3(store: HCEStore): { statesCreated: number; entities
   }
 
   // For each cluster, determine which entities it references
-  // by checking its constituent atoms' subjects and objects
+  // by tokenising atom fields and checking membership in entity name set
   const entityToClusters = new Map<string, Set<string>>();
+
+  // Build a word-to-entity-ids index for O(1) lookups
+  const wordToEntityIds = new Map<string, Set<string>>();
+  for (const [name, entId] of nameToEntityId) {
+    const words = name.split(/\s+/);
+    for (const w of words) {
+      if (w.length < 2) continue;
+      if (!wordToEntityIds.has(w)) wordToEntityIds.set(w, new Set());
+      wordToEntityIds.get(w)!.add(entId);
+    }
+    // Also index the full name for multi-word matches
+    if (!wordToEntityIds.has(name)) wordToEntityIds.set(name, new Set());
+    wordToEntityIds.get(name)!.add(entId);
+  }
 
   for (const cluster of clusters) {
     const atomIds = clusterToAtomIds.get(cluster.id) ?? [];
@@ -69,12 +83,20 @@ export function reduceL2toL3(store: HCEStore): { statesCreated: number; entities
       const atom = store.getAtom(atomId);
       if (!atom) continue;
 
-      // Check subject and object against entity names
-      const subjectLower = atom.subject.toLowerCase();
-      const objectLower = atom.object.toLowerCase();
+      // Tokenise subject and object, check each token against index
+      const text = `${atom.subject} ${atom.object}`.toLowerCase();
+      const tokens = text.split(/[^a-z0-9-]+/).filter(t => t.length >= 2);
 
+      for (const token of tokens) {
+        const ids = wordToEntityIds.get(token);
+        if (ids) {
+          for (const id of ids) referencedEntities.add(id);
+        }
+      }
+
+      // Also check full entity names (multi-word) via substring
       for (const [name, entId] of nameToEntityId) {
-        if (subjectLower.includes(name) || objectLower.includes(name)) {
+        if (name.includes(' ') && text.includes(name)) {
           referencedEntities.add(entId);
         }
       }

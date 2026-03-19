@@ -36,7 +36,7 @@ function estimateTokens(text: string): number {
 function worldModelCID(theme: string, entityStateIds: string[]): string {
   const sorted = [...entityStateIds].sort();
   return createHash('sha256')
-    .update('world_model\\0' + theme + '\\0' + sorted.join('\\0'))
+    .update(`world_model\0${theme}\0${sorted.join('\0')}`)
     .digest('hex');
 }
 

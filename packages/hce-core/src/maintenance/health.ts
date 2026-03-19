@@ -37,9 +37,10 @@ export function health(store: HCEStore): HealthReport {
     }
   }
 
-  const meanLoss = lossCount > 0 ? lossSum / lossCount : 1.0;
+  const meanLoss = lossCount > 0 ? lossSum / lossCount : 0;
   const lossThreshold = 0.75;
-  const lossPass = meanLoss >= lossThreshold;
+  // No data = no reduction has run yet = not passing, not failing
+  const lossPass = lossCount === 0 ? true : meanLoss >= lossThreshold;
 
   // ── Information Density ─────────────────────────────────
   const perLevelDensity: Record<string, number> = {};

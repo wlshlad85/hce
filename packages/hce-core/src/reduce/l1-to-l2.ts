@@ -16,13 +16,22 @@ export interface L1toL2Options {
 }
 
 /**
- * Extract entity names mentioned in an atom's subject and object.
+ * Extract normalised entity tokens from an atom's subject and object.
+ * Normalises to lowercase slugs for consistent clustering.
  */
 function extractEntities(atom: Atom): string[] {
   const entities: string[] = [];
-  if (atom.subject && atom.subject.length >= 2) entities.push(atom.subject.toLowerCase());
-  if (atom.object && atom.object.length >= 2) entities.push(atom.object.toLowerCase());
-  return entities;
+  for (const field of [atom.subject, atom.object]) {
+    if (!field || field.length < 2) continue;
+    // Normalise: lowercase, strip non-alphanum, collapse whitespace
+    const normalised = field.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    if (normalised.length >= 2) entities.push(normalised);
+    // Also add individual words for multi-word entities
+    const words = field.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3);
+    for (const w of words) entities.push(w);
+  }
+  // Deduplicate
+  return [...new Set(entities)];
 }
 
 /**
