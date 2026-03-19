@@ -1,0 +1,14 @@
+{
+  "name": "hce",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "engines": {
+    "node": ">=25.6.0"
+  },
+  "scripts": {
+    "build": "npm -w packages/hce-core run build",
+    "test": "npm -w packages/hce-core run test"
+  }
+}

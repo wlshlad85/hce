@@ -1,0 +1,38 @@
+{
+  "name": "hce-core",
+  "version": "0.1.0",
+  "description": "Holographic Context Engine — provenance-aware hierarchical memory for LLM agents",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./plugin": {
+      "import": "./dist/plugin.js",
+      "types": "./dist/plugin.d.ts"
+    }
+  },
+  "bin": {
+    "hce": "./src/cli.ts"
+  },
+  "engines": {
+    "node": ">=25.6.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test --experimental-strip-types src/__tests__/hce.test.ts src/__tests__/reduction.test.ts src/__tests__/evaporation.test.ts src/__tests__/drillback.test.ts src/__tests__/cli.test.ts",
+    "test:all": "node --test --experimental-strip-types src/__tests__/*.test.ts",
+    "test:cli": "node --test --experimental-strip-types src/__tests__/cli.test.ts",
+    "test:perf": "node --test --experimental-strip-types test/perf.test.ts",
+    "hce": "node --experimental-strip-types src/cli.ts"
+  },
+  "author": "Richard Wing",
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.8.0"
+  }
+}

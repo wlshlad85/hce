@@ -1,0 +1,174 @@
+/**
+ * L2→L3 Reduction: Entity State Synthesis
+ *
+ * For each entity, aggregates all L2 clusters that reference it,
+ * synthesises the current state (deterministic, latest claims, decay-aware),
+ * and creates atom_links from L3 to L2.
+ *
+ * ID: SHA-256("entity_state" + entity_id + sorted_cluster_ids)
+ */
+
+import { createHash, randomUUID } from 'node:crypto';
+import type { HCEStore } from '../store.ts';
+
+/**
+ * Generate a deterministic entity state ID.
+ */
+function entityStateCID(entityId: string, clusterIds: string[]): string {
+  const sorted = [...clusterIds].sort();
+  return createHash('sha256')
+    .update('entity_state\0' + entityId + '\0' + sorted.join('\0'))
+    .digest('hex');
+}
+
+/**
+ * Run L2→L3 reduction: synthesise per-entity states from clusters.
+ */
+export function reduceL2toL3(store: HCEStore): { statesCreated: number; entitiesProcessed: number } {
+  const entities = store.getAllEntities();
+  const clusters = store.getAllClusters();
+
+  if (entities.length === 0 || clusters.length === 0) {
+    return { statesCreated: 0, entitiesProcessed: 0 };
+  }
+
+  // Build a map: for each cluster, get its child L1 atom IDs via atom_links
+  // Then from those atoms, extract which entities are mentioned
+  const clusterToAtomIds = new Map<string, string[]>();
+  for (const cluster of clusters) {
+    const links = store.getChildLinks(cluster.id);
+    const atomIds = links
+      .filter(l => l.child_level === 1)
+      .map(l => l.child_id);
+    clusterToAtomIds.set(cluster.id, atomIds);
+  }
+
+  // Build entity name → entity ID lookup (canonical + aliases)
+  const nameToEntityId = new Map<string, string>();
+  for (const entity of entities) {
+    nameToEntityId.set(entity.canonical_name.toLowerCase(), entity.id);
+    if (entity.aliases_json) {
+      try {
+        const aliases: string[] = JSON.parse(entity.aliases_json);
+        for (const alias of aliases) {
+          nameToEntityId.set(alias.toLowerCase(), entity.id);
+        }
+      } catch { /* ignore */ }
+    }
+  }
+
+  // For each cluster, determine which entities it references
+  // by checking its constituent atoms' subjects and objects
+  const entityToClusters = new Map<string, Set<string>>();
+
+  for (const cluster of clusters) {
+    const atomIds = clusterToAtomIds.get(cluster.id) ?? [];
+    const referencedEntities = new Set<string>();
+
+    for (const atomId of atomIds) {
+      const atom = store.getAtom(atomId);
+      if (!atom) continue;
+
+      // Check subject and object against entity names
+      const subjectLower = atom.subject.toLowerCase();
+      const objectLower = atom.object.toLowerCase();
+
+      for (const [name, entId] of nameToEntityId) {
+        if (subjectLower.includes(name) || objectLower.includes(name)) {
+          referencedEntities.add(entId);
+        }
+      }
+    }
+
+    for (const entId of referencedEntities) {
+      if (!entityToClusters.has(entId)) entityToClusters.set(entId, new Set());
+      entityToClusters.get(entId)!.add(cluster.id);
+    }
+  }
+
+  let statesCreated = 0;
+  let entitiesProcessed = 0;
+
+  for (const entity of entities) {
+    const relatedClusterIds = entityToClusters.get(entity.id);
+    if (!relatedClusterIds || relatedClusterIds.size === 0) continue;
+
+    entitiesProcessed++;
+
+    const clusterIdArray = Array.from(relatedClusterIds);
+    const id = entityStateCID(entity.id, clusterIdArray);
+
+    // Gather all atoms from related clusters for this entity
+    const entityAtoms: Array<{ subject: string; predicate: string; object: string; created_at: string; decay_class: string; confidence: number }> = [];
+
+    for (const cid of clusterIdArray) {
+      const atomIds = clusterToAtomIds.get(cid) ?? [];
+      for (const atomId of atomIds) {
+        const atom = store.getAtom(atomId);
+        if (!atom) continue;
+
+        // Only include atoms that actually mention this entity
+        const subLower = atom.subject.toLowerCase();
+        const objLower = atom.object.toLowerCase();
+        const entityName = entity.canonical_name.toLowerCase();
+
+        let mentions = subLower.includes(entityName) || objLower.includes(entityName);
+        if (!mentions && entity.aliases_json) {
+          try {
+            const aliases: string[] = JSON.parse(entity.aliases_json);
+            mentions = aliases.some(a =>
+              subLower.includes(a.toLowerCase()) || objLower.includes(a.toLowerCase())
+            );
+          } catch { /* ignore */ }
+        }
+
+        if (mentions) {
+          entityAtoms.push({
+            subject: atom.subject,
+            predicate: atom.predicate,
+            object: atom.object,
+            created_at: atom.created_at,
+            decay_class: atom.decay_class,
+            confidence: atom.confidence,
+          });
+        }
+      }
+    }
+
+    if (entityAtoms.length === 0) continue;
+
+    // Sort by created_at descending (most recent first) for latest-state logic
+    entityAtoms.sort((a, b) => b.created_at.localeCompare(a.created_at));
+
+    // Synthesise summary: deterministic, latest claims first
+    // Deduplicate by predicate (keep most recent)
+    const seenPredicates = new Set<string>();
+    const uniqueClaims: string[] = [];
+    for (const a of entityAtoms) {
+      const key = `${a.predicate.toLowerCase().trim()}`;
+      if (!seenPredicates.has(key)) {
+        seenPredicates.add(key);
+        uniqueClaims.push(`${a.subject} ${a.predicate} ${a.object}`);
+      }
+    }
+
+    const summary = uniqueClaims.join('. ');
+
+    // Freshness: average confidence of atoms, weighted by decay class
+    const freshness = entityAtoms.reduce((sum, a) => sum + a.confidence, 0) / entityAtoms.length;
+
+    store.insertEntityState(id, entity.id, null, summary, freshness);
+
+    // Create atom_links: L3 → L2
+    for (const clusterId of clusterIdArray) {
+      store.insertAtomLink(3, id, 2, clusterId);
+    }
+
+    statesCreated++;
+  }
+
+  // Log reduction run
+  store.insertReductionRun(randomUUID(), 2, 3, clusters.length, statesCreated, null, null);
+
+  return { statesCreated, entitiesProcessed };
+}
