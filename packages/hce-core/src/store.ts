@@ -23,6 +23,22 @@ import type {
   ScoredAtom,
 } from './types.ts';
 
+// ── Summary Merge ─────────────────────────────────────────────
+
+/**
+ * Merge two summaries by deduplicating sentences.
+ * Splits on period/semicolon, trims, deduplicates, rejoins.
+ */
+function mergeSummaries(a: string, b: string): string {
+  const parts = new Set(
+    `${a}. ${b}`
+      .split(/[.;]/)
+      .map(s => s.trim())
+      .filter(s => s.length > 0)
+  );
+  return Array.from(parts).join('. ');
+}
+
 // ── CID Computation ───────────────────────────────────────────
 
 /**
@@ -401,12 +417,34 @@ export class HCEStore {
 
   // ── L3 Entity States ────────────────────────────────────────
 
-  insertEntityState(id: string, entityId: string, stateType: string | null, summary: string, freshnessScore: number): void {
+  /**
+   * Upsert an entity state. If one already exists for this entity_id,
+   * merge summaries and update. Otherwise insert new.
+   * Returns the actual row ID used.
+   */
+  insertEntityState(id: string, entityId: string, stateType: string | null, summary: string, freshnessScore: number): string {
     const now = new Date().toISOString();
-    this.db.prepare(`
-      INSERT OR IGNORE INTO l3_entity_states (id, entity_id, state_type, summary, freshness_score, last_verified_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(id, entityId, stateType, summary, freshnessScore, now);
+
+    // Check for existing state for this entity
+    const existing = this.db.prepare(
+      'SELECT id, summary FROM l3_entity_states WHERE entity_id = ? ORDER BY last_verified_at DESC LIMIT 1'
+    ).get(entityId) as { id: string; summary: string } | undefined;
+
+    if (existing) {
+      // Merge: deduplicate sentences
+      const merged = mergeSummaries(existing.summary, summary);
+      const mergedTokens = Math.ceil(merged.length / 4);
+      this.db.prepare(
+        'UPDATE l3_entity_states SET summary = ?, freshness_score = ?, last_verified_at = ? WHERE id = ?'
+      ).run(merged, freshnessScore, now, existing.id);
+      return existing.id;
+    } else {
+      this.db.prepare(`
+        INSERT INTO l3_entity_states (id, entity_id, state_type, summary, freshness_score, last_verified_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(id, entityId, stateType, summary, freshnessScore, now);
+      return id;
+    }
   }
 
   getAllEntityStates(): Array<{ id: string; entity_id: string; state_type: string | null; summary: string; freshness_score: number; last_verified_at: string }> {
@@ -419,11 +457,29 @@ export class HCEStore {
 
   // ── L4 World Model ──────────────────────────────────────────
 
+  /**
+   * Upsert a world model entry. If one already exists for this theme,
+   * merge summaries and update. Otherwise insert new.
+   * (L4 is rebuilt via clearWorldModel() before reduction, but this
+   * handles edge cases and direct inserts safely.)
+   */
   insertWorldModel(id: string, theme: string, summary: string, importanceScore: number, tokenCost: number): void {
-    this.db.prepare(`
-      INSERT OR IGNORE INTO l4_world_model (id, theme, summary, importance_score, token_cost)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(id, theme, summary, importanceScore, tokenCost);
+    const existing = this.db.prepare(
+      'SELECT id, summary FROM l4_world_model WHERE theme = ? LIMIT 1'
+    ).get(theme) as { id: string; summary: string } | undefined;
+
+    if (existing) {
+      const merged = mergeSummaries(existing.summary, summary);
+      const mergedTokens = Math.ceil(merged.length / 4);
+      this.db.prepare(
+        'UPDATE l4_world_model SET summary = ?, importance_score = ?, token_cost = ? WHERE id = ?'
+      ).run(merged, importanceScore, mergedTokens, existing.id);
+    } else {
+      this.db.prepare(`
+        INSERT INTO l4_world_model (id, theme, summary, importance_score, token_cost)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(id, theme, summary, importanceScore, tokenCost);
+    }
   }
 
   getAllWorldModel(): Array<{ id: string; theme: string; summary: string; importance_score: number; token_cost: number }> {
@@ -440,6 +496,12 @@ export class HCEStore {
 
   getClusterEntry(id: string): { id: string; cluster_type: string; summary: string; start_at: string | null; end_at: string | null; created_at: string } | null {
     return (this.db.prepare('SELECT * FROM l2_clusters WHERE id = ?').get(id) as any) ?? null;
+  }
+
+  clearEntityStates(): void {
+    // Remove atom_links pointing from L3
+    this.db.prepare('DELETE FROM atom_links WHERE parent_level = 3').run();
+    this.db.prepare('DELETE FROM l3_entity_states').run();
   }
 
   clearWorldModel(): void {

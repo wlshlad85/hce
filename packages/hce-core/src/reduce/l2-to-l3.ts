@@ -32,6 +32,9 @@ export function reduceL2toL3(store: HCEStore): { statesCreated: number; entities
     return { statesCreated: 0, entitiesProcessed: 0 };
   }
 
+  // Clear existing L3 (idempotent rebuild, like L4 does)
+  store.clearEntityStates();
+
   // Build a map: for each cluster, get its child L1 atom IDs via atom_links
   // Then from those atoms, extract which entities are mentioned
   const clusterToAtomIds = new Map<string, string[]>();
@@ -108,10 +111,35 @@ export function reduceL2toL3(store: HCEStore): { statesCreated: number; entities
     }
   }
 
+  // Collect orphan clusters — clusters not tied to any entity
+  const assignedClusters = new Set<string>();
+  for (const clusterSet of entityToClusters.values()) {
+    for (const cid of clusterSet) assignedClusters.add(cid);
+  }
+  const orphanClusterIds = clusters
+    .map(c => c.id)
+    .filter(cid => !assignedClusters.has(cid));
+
+  // Ensure a "general" entity exists for orphan facts
+  if (orphanClusterIds.length > 0) {
+    store.upsertEntity({
+      id: 'general',
+      canonical_name: 'General',
+      entity_type: 'concept',
+    });
+    if (!entityToClusters.has('general')) entityToClusters.set('general', new Set());
+    for (const cid of orphanClusterIds) {
+      entityToClusters.get('general')!.add(cid);
+    }
+  }
+
   let statesCreated = 0;
   let entitiesProcessed = 0;
 
-  for (const entity of entities) {
+  // Re-fetch entities in case "general" was just created
+  const allEntities = store.getAllEntities();
+
+  for (const entity of allEntities) {
     const relatedClusterIds = entityToClusters.get(entity.id);
     if (!relatedClusterIds || relatedClusterIds.size === 0) continue;
 
