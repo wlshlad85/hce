@@ -185,19 +185,61 @@ export class HCE {
    * Assemble runtime context from the hierarchy.
    *
    * Algorithm:
-   *  1. World model (L4) — always included
-   *  2. Entity states (L3) — all current states
-   *  3. Message tail — last N messages from session
+   *  1. World model (L4) — filtered by query if provided
+   *  2. Entity states (L3) — filtered by query if provided
+   *  3. Graph relationships — edges for top entities
+   *  4. Active themes — top L2 clusters
+   *  5. Message tail — last N messages from session
    *
    * Full semantic search version (with embeddings + temperature)
    * requires Ollama embed endpoint. This is the deterministic path.
    */
-  context(sessionId?: string, options?: { tailCount?: number; budget?: number }): AssembledContext {
+  context(sessionId?: string, options?: { tailCount?: number; budget?: number; query?: string; worldMaxItems?: number; entityMaxItems?: number }): AssembledContext & { graphRelationships?: Array<{ source: string; relation: string; target: string }>; activeThemes?: Array<{ type: string; summary: string }> } {
     const tailCount = options?.tailCount ?? 32;
     const budget = options?.budget ?? 4000;
+    const query = options?.query?.toLowerCase() || '';
+    const worldMaxItems = options?.worldMaxItems ?? 4;
+    const entityMaxItems = options?.entityMaxItems ?? 3;
 
-    const worldModel = this.store.getAllWorldModel();
-    const entityStates = this.store.getAllEntityStates();
+    let worldModel = this.store.getAllWorldModel();
+    let entityStates = this.store.getAllEntityStates();
+
+    // Query-aware filtering and ranking
+    if (query) {
+      // Score world model entries
+      worldModel = worldModel
+        .map(w => ({
+          ...w,
+          _score:
+            (query.includes(w.theme.toLowerCase()) ? 5 : 0) +
+            w.summary
+              .toLowerCase()
+              .split(/\W+/)
+              .filter(word => word.length > 2 && query.includes(word)).length,
+        }))
+        .sort((a, b) => b._score - a._score)
+        .slice(0, worldMaxItems);
+
+      // Score entity states
+      entityStates = entityStates
+        .map(e => ({
+          ...e,
+          _score:
+            (query.includes(e.entity_id?.toLowerCase() || '') ? 5 : 0) +
+            e.summary
+              .toLowerCase()
+              .split(/\W+/)
+              .filter(word => word.length > 2 && query.includes(word)).length,
+        }))
+        .filter(e => e._score > 0)
+        .sort((a, b) => b._score - a._score)
+        .slice(0, entityMaxItems);
+    } else {
+      // No query: just take top items
+      worldModel = worldModel.slice(0, worldMaxItems);
+      entityStates = entityStates.slice(0, entityMaxItems);
+    }
+
     const atomCount = this.store.getAtomCount();
     const bound = holographicBound(atomCount);
 
@@ -233,6 +275,7 @@ export class HCE {
 
     // Section: Graph context (entities mentioned in world model)
     const graphLines: string[] = [];
+    const graphRelationships: Array<{ source: string; relation: string; target: string }> = [];
     const entities = this.store.getAllEntities();
     const entitiesWithEdges = entities.filter(e => {
       const edges = this.store.getEdgesForEntity(e.id);
@@ -244,6 +287,11 @@ export class HCE {
         const edges = this.store.getEdgesForEntity(e.id);
         for (const edge of edges.slice(0, 3)) {
           graphLines.push(`• ${e.canonical_name} —[${edge.edge_type}]→ ${edge.dst_entity_id}`);
+          graphRelationships.push({
+            source: e.canonical_name,
+            relation: edge.edge_type,
+            target: edge.dst_entity_id,
+          });
         }
       }
     }
@@ -252,10 +300,15 @@ export class HCE {
     // Section: Themes (L2 clusters)
     const clusters = this.store.getAllClusters();
     const themeLines: string[] = [];
+    const activeThemes: Array<{ type: string; summary: string }> = [];
     if (clusters.length > 0) {
       themeLines.push('═══ ACTIVE THEMES ═══');
       for (const c of clusters.slice(0, 5)) {
         themeLines.push(`• [${c.cluster_type}] ${c.summary.slice(0, 100)}`);
+        activeThemes.push({
+          type: c.cluster_type,
+          summary: c.summary.slice(0, 100),
+        });
       }
     }
 
@@ -271,6 +324,8 @@ export class HCE {
       episodes: [],
       messageTail: tailLines.slice(1),
       formatted,
+      graphRelationships,
+      activeThemes,
       stats: {
         totalTokens,
         perSection: {

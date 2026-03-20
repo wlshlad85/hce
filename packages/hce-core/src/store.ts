@@ -60,6 +60,33 @@ export class HCEStore {
     this.db = db;
   }
 
+  // ── Sessions (RFC-013) ──────────────────────────────────────
+
+  /**
+   * Upsert a session row. Called on every ingest.
+   * Creates the session if it doesn't exist, otherwise increments message_count
+   * and updates last_active_at.
+   */
+  upsertSession(sessionId: string, metadata?: Record<string, unknown>): void {
+    const now = new Date().toISOString();
+    try {
+      this.db.prepare(`
+        INSERT INTO sessions (id, created_at, last_active_at, message_count, metadata_json)
+        VALUES (?, ?, ?, 0, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          last_active_at = excluded.last_active_at,
+          message_count = message_count + 1
+      `).run(
+        sessionId,
+        now,
+        now,
+        metadata ? JSON.stringify(metadata) : null,
+      );
+    } catch {
+      // sessions table may not exist in old schema — skip silently
+    }
+  }
+
   // ── Messages (L0 — immutable, monotonic sequence) ───────────
 
   /**
@@ -645,6 +672,27 @@ export class HCEStore {
 
   getAtomCount(): number {
     return (this.db.prepare('SELECT COUNT(*) as c FROM atoms').get() as { c: number }).c;
+  }
+
+  /**
+   * Count atoms where subject or object matches the entity's canonical name.
+   * Used to compute atom density for L3→L4 importance scoring.
+   * Returns 0 if entity not found.
+   */
+  getAtomCountForEntity(entityId: string): number {
+    const entity = this.db.prepare(
+      'SELECT canonical_name FROM entities WHERE id = ?'
+    ).get(entityId) as { canonical_name: string } | undefined;
+
+    if (!entity) return 0;
+
+    const name = entity.canonical_name.toLowerCase();
+    const row = this.db.prepare(`
+      SELECT COUNT(*) as c FROM atoms
+      WHERE LOWER(subject) = ? OR LOWER(object) = ?
+    `).get(name, name) as { c: number };
+
+    return row?.c ?? 0;
   }
 
   // ── Stats ───────────────────────────────────────────────────

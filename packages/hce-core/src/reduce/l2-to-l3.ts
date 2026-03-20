@@ -10,6 +10,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import type { HCEStore } from '../store.ts';
+import { computeFreshness } from '../maintenance/decay.ts';
 
 /**
  * Generate a deterministic entity state ID.
@@ -204,8 +205,8 @@ export function reduceL2toL3(store: HCEStore): { statesCreated: number; entities
 
     const summary = uniqueClaims.join('. ');
 
-    // Freshness: average confidence of atoms, weighted by decay class
-    const freshness = entityAtoms.reduce((sum, a) => sum + a.confidence, 0) / entityAtoms.length;
+    // Freshness: time-based freshness for newly reduced entity (always ~1.0 for fresh reductions)
+    const freshness = computeFreshness(new Date().toISOString());
 
     store.insertEntityState(id, entity.id, null, summary, freshness);
 

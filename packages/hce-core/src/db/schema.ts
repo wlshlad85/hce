@@ -5,7 +5,7 @@
  * Schema is versioned via schema_migrations table.
  */
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -157,6 +157,19 @@ CREATE TABLE IF NOT EXISTS context_assemblies (
   l4_tokens INTEGER,
   created_at TEXT NOT NULL
 );
+
+-- Sessions (RFC-013)
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  name TEXT,
+  created_at TEXT NOT NULL,
+  last_active_at TEXT NOT NULL,
+  message_count INTEGER DEFAULT 0,
+  metadata_json TEXT,
+  is_active INTEGER DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_last_active ON sessions(last_active_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_active ON sessions(is_active);
 
 -- Schema Migrations
 CREATE TABLE IF NOT EXISTS schema_migrations (

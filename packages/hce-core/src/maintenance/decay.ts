@@ -62,3 +62,15 @@ export function applyDecay(atoms: Atom[], now?: string): Array<Atom & { effectiv
 export function isStale(atom: Atom, threshold: number = 0.1, now?: string): boolean {
   return effectiveConfidence(atom, now) < threshold;
 }
+
+/**
+ * Compute time-based freshness score from a timestamp.
+ * Returns 1.0 for brand-new, decays linearly to 0.1 over 7 days.
+ * Returns 0.5 for null/missing timestamps.
+ */
+export function computeFreshness(updatedAt: string | null | undefined): number {
+  if (!updatedAt) return 0.5;
+  const ageHours = (Date.now() - new Date(updatedAt).getTime()) / (1000 * 60 * 60);
+  if (ageHours < 0) return 1.0; // future timestamp clamp
+  return Math.max(0.1, Math.min(1.0, 1 - ageHours / 168)); // 168h = 7 days
+}

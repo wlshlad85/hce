@@ -15,6 +15,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import type { HCEStore } from '../store.ts';
+import { computeFreshness } from '../maintenance/decay.ts';
 
 /**
  * Compute the holographic bound for L4 token budget.
@@ -71,19 +72,26 @@ export function reduceL3toL4(store: HCEStore): { entriesCreated: number; totalTo
   // Build entity lookup for mention_count
   const entityMap = new Map(entities.map(e => [e.id, e]));
 
+  // Pre-compute atom counts for all entities to normalise importance
+  const entityIds = entityStates.map(es => es.entity_id);
+  const atomCounts = entityIds.map((id: string) => store.getAtomCountForEntity(id));
+  const maxAtomCount = Math.max(...atomCounts, 1); // guard div-by-zero
+
   // Score each entity state
-  const scored: ScoredState[] = entityStates.map(es => {
+  const scored: ScoredState[] = entityStates.map((es, idx) => {
     const entity = entityMap.get(es.entity_id);
 
-    // Recency: freshness_score (0-1), already computed in L2→L3
-    const recency = es.freshness_score;
+    // Recency: time-based freshness from last_verified_at (live, not stored constant)
+    const recency = computeFreshness(es.last_verified_at);
 
     // Mention count: normalise to 0-1 range (cap at 50 mentions)
     const rawMentions = entity?.mention_count ?? 1;
     const mentionWeight = Math.min(rawMentions / 50, 1.0);
 
-    // Importance: use freshness as proxy (could be enhanced later)
-    const importance = es.freshness_score;
+    // Importance: atom density — how many L1 atoms mention this entity, normalised 0-1
+    // Distinct from recency; entities with more atoms are more important regardless of age
+    const atomCount = atomCounts[idx];
+    const importance = atomCount / maxAtomCount;
 
     // Additive scoring with floors (NOT multiplicative)
     const score = Math.max(recency, 0.1) + Math.max(mentionWeight, 0.1) + Math.max(importance, 0.1);
