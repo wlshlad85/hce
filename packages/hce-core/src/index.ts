@@ -26,10 +26,14 @@ import { health as computeHealth } from './maintenance/health.ts';
 import { evaporate as runEvaporation, rehydrate as runRehydration } from './maintenance/evaporation.ts';
 import { effectiveConfidence, applyDecay, daysBetween } from './maintenance/decay.ts';
 import { drill as runDrill } from './retrieve/drillback.ts';
+import { randomUUID } from 'node:crypto';
 import type {
   Atom,
   AtomCreate,
   AssembledContext,
+  DistillMode,
+  DistillOptions,
+  DistillRun,
   DrillResult,
   Entity,
   EntityCreate,
@@ -164,6 +168,98 @@ export class HCE {
   /** Full health report: reconstruction loss, density, freshness, bound compliance. */
   health(): HealthReport {
     return computeHealth(this.store);
+  }
+
+  // ── Distillation (RFC-010) ─────────────────────────────────
+
+  /**
+   * Re-distill the upper layers (L2–L4) from L1 atoms.
+   *
+   * Phase 1: mode='upper' only.
+   * Clears L2, L3, L4 and re-runs the full reduction pipeline,
+   * recording compression metrics as a DistillRun.
+   */
+  distill(mode: DistillMode = 'upper', options?: DistillOptions): DistillRun {
+    if (mode !== 'upper') {
+      throw new Error(`distill mode '${mode}' not yet implemented`);
+    }
+
+    const startMs = Date.now();
+
+    // 1. Snapshot pre-distill metrics
+    const preEntityStates = this.store.getAllEntityStates();
+    const preWorldModel = this.store.getAllWorldModel();
+    const preL3Count = preEntityStates.length;
+    const preL4Count = preWorldModel.length;
+    const preL4Tokens = preWorldModel.reduce((sum, w) => sum + w.token_cost, 0);
+
+    const preHealth = computeHealth(this.store);
+    const preRuns = this.store.getReductionRuns();
+    const preLatestDensity = preRuns.length > 0 ? (preRuns[0].information_density ?? 0) : 0;
+
+    // 2. Clear L2, L3, L4 (preserves L0 messages and L1 atoms)
+    this.store.clearUpperLayers();
+
+    // 3. Re-run full reduction pipeline: L1→L2→L3→L4
+    reduceL1toL2(this.store);
+    reduceL2toL3(this.store);
+    reduceL3toL4(this.store);
+
+    // 4. Snapshot post-distill metrics
+    const postEntityStates = this.store.getAllEntityStates();
+    const postWorldModel = this.store.getAllWorldModel();
+    const postL3Count = postEntityStates.length;
+    const postL4Count = postWorldModel.length;
+    const postL4Tokens = postWorldModel.reduce((sum, w) => sum + w.token_cost, 0);
+
+    const postRuns = this.store.getReductionRuns();
+    const postLatestDensity = postRuns.length > 0 ? (postRuns[0].information_density ?? 0) : 0;
+
+    const durationMs = Date.now() - startMs;
+
+    // 5. Compute compression stats
+    const compressionRatio = preL4Tokens > 0 ? postL4Tokens / preL4Tokens : 1;
+    const densityGain = postLatestDensity - preLatestDensity;
+
+    // Count merges: entity states that got merged (more atoms going in than states out)
+    const entitiesMerged = Math.max(0, preL3Count - postL3Count);
+    const entitiesPruned = 0; // Phase 1: no pruning
+
+    // 6. Warn if density declined
+    if (densityGain < 0) {
+      process.stderr.write(
+        `[HCE distill] WARNING: information density declined after distillation (gain=${densityGain.toFixed(4)}). ` +
+        `Pre: ${preLatestDensity.toFixed(4)}, Post: ${postLatestDensity.toFixed(4)}\n`
+      );
+    }
+
+    // 7. Record and return DistillRun
+    const run: DistillRun = {
+      id: randomUUID(),
+      mode,
+      pre_l3_entity_count: preL3Count,
+      pre_l4_entry_count: preL4Count,
+      pre_l4_total_tokens: preL4Tokens,
+      pre_information_density: preLatestDensity,
+      post_l3_entity_count: postL3Count,
+      post_l4_entry_count: postL4Count,
+      post_l4_total_tokens: postL4Tokens,
+      post_information_density: postLatestDensity,
+      compression_ratio: compressionRatio,
+      density_gain: densityGain,
+      entities_merged: entitiesMerged,
+      entities_pruned: entitiesPruned,
+      created_at: new Date().toISOString(),
+      duration_ms: durationMs,
+    };
+
+    this.store.insertDistillRun(run);
+    return run;
+  }
+
+  /** Get all past distillation runs, ordered by created_at desc. */
+  getDistillRuns(): DistillRun[] {
+    return this.store.getDistillRuns();
   }
 
   // ── World Model ────────────────────────────────────────────

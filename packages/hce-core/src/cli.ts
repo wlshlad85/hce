@@ -25,6 +25,8 @@ import { health } from './maintenance/health.ts';
 import { reduceL1toL2 } from './reduce/l1-to-l2.ts';
 import { reduceL2toL3 } from './reduce/l2-to-l3.ts';
 import { reduceL3toL4 } from './reduce/l3-to-l4.ts';
+import { HCE } from './index.ts';
+import type { DistillMode } from './types.ts';
 
 // ── Argument Parsing ──────────────────────────────────────────
 
@@ -34,6 +36,7 @@ interface CLIArgs {
   dbPath: string;
   json: boolean;
   help: boolean;
+  mode: string;
 }
 
 function parseArgs(argv: string[]): CLIArgs {
@@ -43,6 +46,7 @@ function parseArgs(argv: string[]): CLIArgs {
   let dbPath = process.env.HCE_DB_PATH ?? './hce.db';
   let json = false;
   let help = false;
+  let mode = 'upper';
   const positional: string[] = [];
 
   for (let i = 0; i < raw.length; i++) {
@@ -53,6 +57,8 @@ function parseArgs(argv: string[]): CLIArgs {
       json = true;
     } else if (arg === '--help' || arg === '-h') {
       help = true;
+    } else if (arg === '--mode' && i + 1 < raw.length) {
+      mode = raw[++i];
     } else if (!arg.startsWith('-')) {
       positional.push(arg);
     }
@@ -64,6 +70,7 @@ function parseArgs(argv: string[]): CLIArgs {
     dbPath,
     json,
     help,
+    mode,
   };
 }
 
@@ -81,10 +88,12 @@ Commands:
   drill <id>         Human-readable provenance chain for any L1–L4 item
   query <text>       Search atoms via FTS5
   reduce             Run full reduction pipeline (L1→L2→L3→L4)
+  distill            Re-distill upper layers from L1 atoms (--mode upper)
 
 Options:
   --db <path>        Path to SQLite database (default: $HCE_DB_PATH or ./hce.db)
   --json             Output as JSON instead of formatted text
+  --mode <mode>      Distill mode: upper (default)
   --help, -h         Show this help message
 
 Examples:
@@ -93,6 +102,7 @@ Examples:
   hce drill abc123def456
   hce query "VidSpec deployment"
   hce reduce --db ./my-agent.db
+  hce distill --mode upper
 `.trim();
 
 // ── Command Handlers ──────────────────────────────────────────
@@ -211,6 +221,45 @@ function cmdQuery(store: HCEStore, query: string, json: boolean): void {
   }
 }
 
+function cmdDistill(dbPath: string, mode: string, json: boolean): void {
+  const hce = new HCE({ dbPath });
+  let run;
+  try {
+    run = hce.distill(mode as DistillMode);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`Error: ${msg}\n`);
+    process.exitCode = 1;
+    return;
+  }
+
+  if (json) {
+    process.stdout.write(JSON.stringify(run, null, 2) + '\n');
+    return;
+  }
+
+  process.stdout.write(`═══ DISTILL COMPLETE ═══\n\n`);
+  process.stdout.write(`Mode:           ${run.mode}\n`);
+  process.stdout.write(`Duration:       ${run.duration_ms}ms\n\n`);
+  process.stdout.write(`Before:\n`);
+  process.stdout.write(`  L3 entities:  ${run.pre_l3_entity_count}\n`);
+  process.stdout.write(`  L4 entries:   ${run.pre_l4_entry_count}\n`);
+  process.stdout.write(`  L4 tokens:    ${run.pre_l4_total_tokens}\n`);
+  process.stdout.write(`  Density:      ${run.pre_information_density.toFixed(4)}\n\n`);
+  process.stdout.write(`After:\n`);
+  process.stdout.write(`  L3 entities:  ${run.post_l3_entity_count}\n`);
+  process.stdout.write(`  L4 entries:   ${run.post_l4_entry_count}\n`);
+  process.stdout.write(`  L4 tokens:    ${run.post_l4_total_tokens}\n`);
+  process.stdout.write(`  Density:      ${run.post_information_density.toFixed(4)}\n\n`);
+  process.stdout.write(`Compression ratio: ${(run.compression_ratio * 100).toFixed(1)}%\n`);
+  process.stdout.write(`Density gain:      ${run.density_gain >= 0 ? '+' : ''}${run.density_gain.toFixed(4)}\n`);
+  if (run.density_gain < 0) {
+    process.stdout.write(`⚠️  Density declined — review atom quality\n`);
+  } else {
+    process.stdout.write(`✅ Distillation complete\n`);
+  }
+}
+
 function cmdReduce(store: HCEStore, json: boolean): void {
   const l2 = reduceL1toL2(store);
   const l3 = reduceL2toL3(store);
@@ -248,6 +297,12 @@ function main(): void {
 
   if (cli.help || cli.command === 'help' || cli.command === '') {
     process.stdout.write(HELP_TEXT + '\n');
+    return;
+  }
+
+  // distill uses HCE directly (not raw store) for full pipeline access
+  if (cli.command === 'distill') {
+    cmdDistill(cli.dbPath, cli.mode, cli.json);
     return;
   }
 

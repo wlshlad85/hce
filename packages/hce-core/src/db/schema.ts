@@ -5,7 +5,7 @@
  * Schema is versioned via schema_migrations table.
  */
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -175,6 +175,26 @@ CREATE INDEX IF NOT EXISTS idx_sessions_active ON sessions(is_active);
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version INTEGER PRIMARY KEY,
   applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+-- Distillation run tracking (RFC-010)
+CREATE TABLE IF NOT EXISTS distill_runs (
+  id TEXT PRIMARY KEY,
+  mode TEXT NOT NULL,
+  pre_l3_entity_count INTEGER NOT NULL,
+  pre_l4_entry_count INTEGER NOT NULL,
+  pre_l4_total_tokens INTEGER NOT NULL,
+  pre_information_density REAL NOT NULL,
+  post_l3_entity_count INTEGER NOT NULL,
+  post_l4_entry_count INTEGER NOT NULL,
+  post_l4_total_tokens INTEGER NOT NULL,
+  post_information_density REAL NOT NULL,
+  compression_ratio REAL NOT NULL,
+  density_gain REAL NOT NULL,
+  entities_merged INTEGER NOT NULL DEFAULT 0,
+  entities_pruned INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  duration_ms INTEGER NOT NULL
 );
 
 -- FTS5 indexes

@@ -13,6 +13,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type {
   Atom,
   AtomCreate,
+  DistillRun,
   Entity,
   EntityCreate,
   GraphEdge,
@@ -535,6 +536,73 @@ export class HCEStore {
     // Remove atom_links pointing from L4
     this.db.prepare('DELETE FROM atom_links WHERE parent_level = 4').run();
     this.db.prepare('DELETE FROM l4_world_model').run();
+  }
+
+  /**
+   * Clear upper layers (L2, L3, L4) and related atom_links.
+   * Used by distill('upper') to reset the compression hierarchy.
+   */
+  clearUpperLayers(): void {
+    this.db.prepare('DELETE FROM atom_links WHERE parent_level >= 2').run();
+    this.db.prepare('DELETE FROM l4_world_model').run();
+    this.db.prepare('DELETE FROM l3_entity_states').run();
+    this.db.prepare('DELETE FROM l2_clusters').run();
+    // Also clear FTS for clusters (FTS is shadow of l2_clusters)
+    this.db.prepare('DELETE FROM fts_clusters').run();
+  }
+
+  // ── Distill Runs ────────────────────────────────────────────
+
+  insertDistillRun(run: DistillRun): void {
+    this.db.prepare(`
+      INSERT INTO distill_runs (
+        id, mode,
+        pre_l3_entity_count, pre_l4_entry_count, pre_l4_total_tokens, pre_information_density,
+        post_l3_entity_count, post_l4_entry_count, post_l4_total_tokens, post_information_density,
+        compression_ratio, density_gain, entities_merged, entities_pruned,
+        created_at, duration_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      run.id,
+      run.mode,
+      run.pre_l3_entity_count,
+      run.pre_l4_entry_count,
+      run.pre_l4_total_tokens,
+      run.pre_information_density,
+      run.post_l3_entity_count,
+      run.post_l4_entry_count,
+      run.post_l4_total_tokens,
+      run.post_information_density,
+      run.compression_ratio,
+      run.density_gain,
+      run.entities_merged,
+      run.entities_pruned,
+      run.created_at,
+      run.duration_ms,
+    );
+  }
+
+  getDistillRuns(): DistillRun[] {
+    return (this.db.prepare('SELECT * FROM distill_runs ORDER BY created_at DESC').all() as Record<string, unknown>[]).map(
+      r => ({
+        id: r.id as string,
+        mode: r.mode as DistillRun['mode'],
+        pre_l3_entity_count: r.pre_l3_entity_count as number,
+        pre_l4_entry_count: r.pre_l4_entry_count as number,
+        pre_l4_total_tokens: r.pre_l4_total_tokens as number,
+        pre_information_density: r.pre_information_density as number,
+        post_l3_entity_count: r.post_l3_entity_count as number,
+        post_l4_entry_count: r.post_l4_entry_count as number,
+        post_l4_total_tokens: r.post_l4_total_tokens as number,
+        post_information_density: r.post_information_density as number,
+        compression_ratio: r.compression_ratio as number,
+        density_gain: r.density_gain as number,
+        entities_merged: r.entities_merged as number,
+        entities_pruned: r.entities_pruned as number,
+        created_at: r.created_at as string,
+        duration_ms: r.duration_ms as number,
+      })
+    );
   }
 
   // ── Atom Links (cross-level provenance) ─────────────────────

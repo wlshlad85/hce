@@ -3,16 +3,15 @@
   "version": "0.1.0",
   "description": "Holographic Context Engine — provenance-aware hierarchical memory for LLM agents",
   "type": "module",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "main": "./src/index.ts",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
     },
     "./plugin": {
-      "import": "./dist/plugin.js",
-      "types": "./dist/plugin.d.ts"
+      "import": "./src/plugin.ts",
+      "default": "./src/plugin.ts"
     }
   },
   "bin": {
@@ -31,8 +30,8 @@
   },
   "author": "Richard Wing",
   "license": "MIT",
-  "dependencies": {},
   "devDependencies": {
-    "typescript": "^5.8.0"
+    "@types/node": "^25.5.0",
+    "typescript": "^5.9.3"
   }
 }

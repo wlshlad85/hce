@@ -328,6 +328,7 @@ export interface HealthReport {
     meanFreshness: number;
     staleEntities: number;
   };
+  distillRecommended: boolean;
 }
 
 // ── Ollama client interface (for dependency injection) ─────────
@@ -335,4 +336,31 @@ export interface HealthReport {
 export interface OllamaClient {
   generate(prompt: string, model?: string): Promise<string>;
   embed(text: string, model?: string): Promise<number[]>;
+}
+
+// ── Distillation types ─────────────────────────────────────────
+
+export type DistillMode = 'upper' | 'full' | 'targeted';
+
+export interface DistillOptions {
+  entities?: string[];  // for 'targeted' mode (Phase 3)
+}
+
+export interface DistillRun {
+  id: string;
+  mode: DistillMode;
+  pre_l3_entity_count: number;
+  pre_l4_entry_count: number;
+  pre_l4_total_tokens: number;
+  pre_information_density: number;
+  post_l3_entity_count: number;
+  post_l4_entry_count: number;
+  post_l4_total_tokens: number;
+  post_information_density: number;
+  compression_ratio: number;
+  density_gain: number;
+  entities_merged: number;
+  entities_pruned: number;
+  created_at: string;
+  duration_ms: number;
 }

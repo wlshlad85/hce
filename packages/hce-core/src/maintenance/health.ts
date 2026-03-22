@@ -82,6 +82,30 @@ export function health(store: HCEStore): HealthReport {
 
   const meanFreshness = entityStates.length > 0 ? freshnessSum / entityStates.length : 1.0;
 
+  // ── Distill Recommendation ──────────────────────────────
+  // Recommend if L3 entity count > 100
+  const l3EntityCount = entityStates.length;
+  let distillRecommended = l3EntityCount > 100;
+
+  // Also recommend if information density is declining over last 3 reduction runs
+  if (!distillRecommended && runs.length >= 3) {
+    const lastThree = runs.slice(0, 3);
+    const densities = lastThree
+      .map(r => r.information_density)
+      .filter((d): d is number => d != null);
+    if (densities.length >= 2) {
+      // Check if density is declining (each newer run lower than previous)
+      let declining = true;
+      for (let i = 0; i < densities.length - 1; i++) {
+        if (densities[i] >= densities[i + 1]) {
+          declining = false;
+          break;
+        }
+      }
+      if (declining) distillRecommended = true;
+    }
+  }
+
   // ── Overall Assessment ──────────────────────────────────
   const failures = [!lossPass, !boundPass, !provenancePass].filter(Boolean).length;
   const overall: HealthReport['overall'] =
@@ -117,5 +141,6 @@ export function health(store: HCEStore): HealthReport {
       meanFreshness,
       staleEntities: staleCount,
     },
+    distillRecommended,
   };
 }
