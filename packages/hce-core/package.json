@@ -1,7 +1,7 @@
 {
   "name": "hce-core",
   "version": "0.1.0",
-  "description": "Holographic Context Engine — provenance-aware hierarchical memory for LLM agents",
+  "description": "Holographic Context Engine \u2014 provenance-aware hierarchical memory for LLM agents",
   "type": "module",
   "main": "./src/index.ts",
   "exports": {
@@ -33,5 +33,29 @@
   "devDependencies": {
     "@types/node": "^25.5.0",
     "typescript": "^5.9.3"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wlshlad85/hce.git"
+  },
+  "keywords": [
+    "llm",
+    "memory",
+    "context",
+    "compression",
+    "provenance",
+    "agent",
+    "holographic",
+    "world-model"
+  ],
+  "files": [
+    "src/",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "bugs": {
+    "url": "https://github.com/wlshlad85/hce/issues"
+  },
+  "homepage": "https://github.com/wlshlad85/hce#readme"
 }
