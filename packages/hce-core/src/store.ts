@@ -22,7 +22,7 @@ import type {
   Message,
   MessageInput,
   ScoredAtom,
-} from './types.ts';
+} from './types.js';
 
 // ── Summary Merge ─────────────────────────────────────────────
 
@@ -109,10 +109,6 @@ export class HCEStore {
       INSERT INTO messages (id, session_id, role, content, timestamp, metadata_json, sequence)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
-
-    const insertFts = this.db.prepare(
-      'INSERT INTO fts_messages(rowid, content) VALUES (last_insert_rowid(), ?)'
-    );
 
     // We need a way to get rowid for FTS. Use a separate approach:
     // Insert message, then insert into FTS with the rowid
@@ -461,7 +457,6 @@ export class HCEStore {
     if (existing) {
       // Merge: deduplicate sentences
       const merged = mergeSummaries(existing.summary, summary);
-      const mergedTokens = Math.ceil(merged.length / 4);
       this.db.prepare(
         'UPDATE l3_entity_states SET summary = ?, freshness_score = ?, last_verified_at = ? WHERE id = ?'
       ).run(merged, freshnessScore, now, existing.id);
@@ -632,7 +627,7 @@ export class HCEStore {
     `).run(id, levelFrom, levelTo, itemsIn, itemsOut, reconstructionLoss, informationDensity, now);
   }
 
-  getReductionRuns(): Array<{ id: string; level_from: number; level_to: number; items_in: number; items_out: number }> {
+  getReductionRuns(): Array<{ id: string; level_from: number; level_to: number; items_in: number; items_out: number; information_density: number | null }> {
     return this.db.prepare('SELECT * FROM reduction_runs ORDER BY created_at DESC').all() as any[];
   }
 

@@ -15,17 +15,17 @@
  * ```
  */
 
-import { openDatabase } from './db/connection.ts';
-import { migrate } from './db/migrate.ts';
-import { HCEStore, atomCID } from './store.ts';
-import { EntityResolver } from './extract/entity-resolver.ts';
-import { reduceL1toL2 } from './reduce/l1-to-l2.ts';
-import { reduceL2toL3 } from './reduce/l2-to-l3.ts';
-import { reduceL3toL4, holographicBound } from './reduce/l3-to-l4.ts';
-import { health as computeHealth } from './maintenance/health.ts';
-import { evaporate as runEvaporation, rehydrate as runRehydration } from './maintenance/evaporation.ts';
-import { effectiveConfidence, applyDecay, daysBetween } from './maintenance/decay.ts';
-import { drill as runDrill } from './retrieve/drillback.ts';
+import { openDatabase } from './db/connection.js';
+import { migrate } from './db/migrate.js';
+import { HCEStore } from './store.js';
+import { EntityResolver } from './extract/entity-resolver.js';
+import { reduceL1toL2 } from './reduce/l1-to-l2.js';
+import { reduceL2toL3 } from './reduce/l2-to-l3.js';
+import { reduceL3toL4, holographicBound } from './reduce/l3-to-l4.js';
+import { health as computeHealth } from './maintenance/health.js';
+import { evaporate as runEvaporation, rehydrate as runRehydration } from './maintenance/evaporation.js';
+
+import { drill as runDrill } from './retrieve/drillback.js';
 import { randomUUID } from 'node:crypto';
 import type {
   Atom,
@@ -48,7 +48,7 @@ import type {
   MessageInput,
   OllamaClient,
   ScoredAtom,
-} from './types.ts';
+} from './types.js';
 
 export class HCE {
   private readonly store: HCEStore;
@@ -179,7 +179,7 @@ export class HCE {
    * Clears L2, L3, L4 and re-runs the full reduction pipeline,
    * recording compression metrics as a DistillRun.
    */
-  distill(mode: DistillMode = 'upper', options?: DistillOptions): DistillRun {
+  distill(mode: DistillMode = 'upper', _options?: DistillOptions): DistillRun {
     if (mode !== 'upper') {
       throw new Error(`distill mode '${mode}' not yet implemented`);
     }
@@ -193,7 +193,6 @@ export class HCE {
     const preL4Count = preWorldModel.length;
     const preL4Tokens = preWorldModel.reduce((sum, w) => sum + w.token_cost, 0);
 
-    const preHealth = computeHealth(this.store);
     const preRuns = this.store.getReductionRuns();
     const preLatestDensity = preRuns.length > 0 ? (preRuns[0].information_density ?? 0) : 0;
 
@@ -292,7 +291,6 @@ export class HCE {
    */
   context(sessionId?: string, options?: { tailCount?: number; budget?: number; query?: string; worldMaxItems?: number; entityMaxItems?: number }): AssembledContext & { graphRelationships?: Array<{ source: string; relation: string; target: string }>; activeThemes?: Array<{ type: string; summary: string }> } {
     const tailCount = options?.tailCount ?? 32;
-    const budget = options?.budget ?? 4000;
     const query = options?.query?.toLowerCase() || '';
     const worldMaxItems = options?.worldMaxItems ?? 4;
     const entityMaxItems = options?.entityMaxItems ?? 3;
@@ -335,9 +333,6 @@ export class HCE {
       worldModel = worldModel.slice(0, worldMaxItems);
       entityStates = entityStates.slice(0, entityMaxItems);
     }
-
-    const atomCount = this.store.getAtomCount();
-    const bound = holographicBound(atomCount);
 
     // Section: World Model
     const wmLines: string[] = [];
@@ -464,16 +459,16 @@ export class HCE {
 
 // ── Re-exports ────────────────────────────────────────────────
 
-export { atomCID } from './store.ts';
-export { HCEStore } from './store.ts';
-export { openDatabase } from './db/connection.ts';
-export { migrate } from './db/migrate.ts';
-export { EntityResolver, normaliseEntityId } from './extract/entity-resolver.ts';
-export { reduceL1toL2 } from './reduce/l1-to-l2.ts';
-export { reduceL2toL3 } from './reduce/l2-to-l3.ts';
-export { reduceL3toL4, holographicBound } from './reduce/l3-to-l4.ts';
-export { health } from './maintenance/health.ts';
-export { evaporate, rehydrate } from './maintenance/evaporation.ts';
-export { drill } from './retrieve/drillback.ts';
-export { effectiveConfidence, applyDecay, daysBetween, isStale } from './maintenance/decay.ts';
-export type * from './types.ts';
+export { atomCID } from './store.js';
+export { HCEStore } from './store.js';
+export { openDatabase } from './db/connection.js';
+export { migrate } from './db/migrate.js';
+export { EntityResolver, normaliseEntityId } from './extract/entity-resolver.js';
+export { reduceL1toL2 } from './reduce/l1-to-l2.js';
+export { reduceL2toL3 } from './reduce/l2-to-l3.js';
+export { reduceL3toL4, holographicBound } from './reduce/l3-to-l4.js';
+export { health } from './maintenance/health.js';
+export { evaporate, rehydrate } from './maintenance/evaporation.js';
+export { drill } from './retrieve/drillback.js';
+export { effectiveConfidence, applyDecay, daysBetween, isStale } from './maintenance/decay.js';
+export type * from './types.js';

@@ -11,8 +11,8 @@
  *   opinion  = 30 days
  */
 
-import type { Atom, DecayClass } from '../types.ts';
-import { HALF_LIVES } from '../types.ts';
+import type { Atom } from '../types.js';
+import { HALF_LIVES } from '../types.js';
 
 /**
  * Compute the number of days between two ISO 8601 dates.

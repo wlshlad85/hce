@@ -7,8 +7,8 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import type { HCEStore } from '../store.ts';
-import type { Atom } from '../types.ts';
+import type { HCEStore } from '../store.js';
+import type { Atom } from '../types.js';
 
 export interface L1toL2Options {
   maxClusterSize?: number;    // default 20

@@ -6,15 +6,13 @@
  * Every graph edge MUST have source_atom_id — no orphan edges (I1 enforcement).
  */
 
-import { randomUUID } from 'node:crypto';
-import type { HCEStore } from '../store.ts';
+
+import type { HCEStore } from '../store.js';
 import type {
   Atom,
-  EntityCreate,
   EntityType,
-  GraphEdgeCreate,
   OllamaClient,
-} from '../types.ts';
+} from '../types.js';
 
 // ── Types ──────────────────────────────────────────────────────
 

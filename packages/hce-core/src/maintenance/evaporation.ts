@@ -12,8 +12,8 @@
  * Rehydration restores all retrieval surfaces on demand.
  */
 
-import type { HCEStore } from '../store.ts';
-import type { EvaporationOptions, EvaporationResult } from '../types.ts';
+import type { HCEStore } from '../store.js';
+import type { EvaporationOptions, EvaporationResult } from '../types.js';
 
 /**
  * Run evaporation pass: deactivate retrieval surfaces for stale atoms.

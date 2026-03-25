@@ -9,8 +9,8 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import type { HCEStore } from '../store.ts';
-import { computeFreshness } from '../maintenance/decay.ts';
+import type { HCEStore } from '../store.js';
+import { computeFreshness } from '../maintenance/decay.js';
 
 /**
  * Generate a deterministic entity state ID.

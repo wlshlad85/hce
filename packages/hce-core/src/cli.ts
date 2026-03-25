@@ -17,16 +17,16 @@
  * Zero runtime dependencies. Uses raw process.argv parsing.
  */
 
-import { openDatabase } from './db/connection.ts';
-import { migrate } from './db/migrate.ts';
-import { HCEStore } from './store.ts';
-import { drill } from './retrieve/drillback.ts';
-import { health } from './maintenance/health.ts';
-import { reduceL1toL2 } from './reduce/l1-to-l2.ts';
-import { reduceL2toL3 } from './reduce/l2-to-l3.ts';
-import { reduceL3toL4 } from './reduce/l3-to-l4.ts';
-import { HCE } from './index.ts';
-import type { DistillMode } from './types.ts';
+import { openDatabase } from './db/connection.js';
+import { migrate } from './db/migrate.js';
+import { HCEStore } from './store.js';
+import { drill } from './retrieve/drillback.js';
+import { health } from './maintenance/health.js';
+import { reduceL1toL2 } from './reduce/l1-to-l2.js';
+import { reduceL2toL3 } from './reduce/l2-to-l3.js';
+import { reduceL3toL4 } from './reduce/l3-to-l4.js';
+import { HCE } from './index.js';
+import type { DistillMode } from './types.js';
 
 // ── Argument Parsing ──────────────────────────────────────────
 

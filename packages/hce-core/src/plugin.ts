@@ -15,10 +15,10 @@
  *   plugin.afterTurn({ sessionId: 'sess-1', messages: [...] });
  */
 
-import { openDatabase } from './db/connection.ts';
-import { migrate } from './db/migrate.ts';
-import { HCEStore } from './store.ts';
-import type { HCEConfig, MessageInput, HCEStats } from './types.ts';
+import { openDatabase } from './db/connection.js';
+import { migrate } from './db/migrate.js';
+import { HCEStore } from './store.js';
+import type { MessageInput, HCEStats } from './types.js';
 
 // ── Types ─────────────────────────────────────────────────────
 

@@ -5,9 +5,9 @@
  * provenance integrity, and entity state freshness.
  */
 
-import type { HCEStore } from '../store.ts';
-import type { HealthReport } from '../types.ts';
-import { holographicBound } from '../reduce/l3-to-l4.ts';
+import type { HCEStore } from '../store.js';
+import type { HealthReport } from '../types.js';
+import { holographicBound } from '../reduce/l3-to-l4.js';
 
 /**
  * Compute full health report for the HCE instance.
@@ -53,9 +53,8 @@ export function health(store: HCEStore): HealthReport {
   }
 
   // Check ordering: higher levels should have higher density
-  const densityValues = Object.entries(perLevelDensity).sort();
-  let orderingCorrect = true;
   // Simple heuristic: if we have density data, check it increases with level
+  const orderingCorrect = true;
   const densityPass = Object.keys(perLevelDensity).length === 0 || orderingCorrect;
 
   // ── Holographic Bound ───────────────────────────────────

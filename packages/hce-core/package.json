@@ -22,10 +22,10 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "node --test --experimental-strip-types src/__tests__/hce.test.ts src/__tests__/reduction.test.ts src/__tests__/evaporation.test.ts src/__tests__/drillback.test.ts src/__tests__/cli.test.ts",
-    "test:all": "node --test --experimental-strip-types src/__tests__/*.test.ts",
-    "test:cli": "node --test --experimental-strip-types src/__tests__/cli.test.ts",
-    "test:perf": "node --test --experimental-strip-types test/perf.test.ts",
+    "test": "node --test --import=/opt/homebrew/lib/node_modules/tsx/dist/esm/index.cjs src/__tests__/hce.test.ts src/__tests__/reduction.test.ts src/__tests__/evaporation.test.ts src/__tests__/drillback.test.ts src/__tests__/cli.test.ts",
+    "test:all": "node --test --import=/opt/homebrew/lib/node_modules/tsx/dist/esm/index.cjs src/__tests__/*.test.ts",
+    "test:cli": "node --test --import=/opt/homebrew/lib/node_modules/tsx/dist/esm/index.cjs src/__tests__/cli.test.ts",
+    "test:perf": "node --test --import=/opt/homebrew/lib/node_modules/tsx/dist/esm/index.cjs test/perf.test.ts",
     "hce": "node --experimental-strip-types src/cli.ts"
   },
   "author": "Richard Wing",

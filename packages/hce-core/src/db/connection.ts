@@ -6,7 +6,7 @@
  */
 
 import { DatabaseSync } from 'node:sqlite';
-import { PRAGMA_SQL } from './schema.ts';
+import { PRAGMA_SQL } from './schema.js';
 
 /**
  * Open an HCE database with optimal settings.

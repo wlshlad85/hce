@@ -8,8 +8,8 @@
  *   drill(store, someL4Id) → ProvenanceNode tree + formatted string
  */
 
-import type { HCEStore } from '../store.ts';
-import type { ProvenanceNode, DrillResult } from '../types.ts';
+import type { HCEStore } from '../store.js';
+import type { ProvenanceNode, DrillResult } from '../types.js';
 
 // ── Level Names ───────────────────────────────────────────────
 
